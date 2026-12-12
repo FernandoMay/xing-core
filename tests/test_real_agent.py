@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from runtime.operations import audit_utf8
@@ -59,6 +60,32 @@ class AuditUtf8Tests(unittest.TestCase):
             second = audit_utf8(root)
 
             self.assertEqual(first["scan_id"], second["scan_id"])
+
+    def test_read_errors_are_counted_in_metrics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "locked.txt").write_text("secret", encoding="utf-8")
+
+            with unittest.mock.patch.object(
+                Path, "read_bytes", side_effect=PermissionError("denied")
+            ):
+                result = audit_utf8(root)
+
+            self.assertEqual(result["read_errors"], 1)
+            # The file was attempted: it must not silently vanish from counters.
+            self.assertEqual(result["files_scanned"], 1)
+            self.assertEqual(result["utf8_compliant"], 0)
+            self.assertEqual(result["issues"][0]["error"], "read_error:PermissionError")
+
+    def test_scan_id_changes_when_issue_content_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "broken.txt"
+            target.write_bytes(b"ok\xff")
+            first = audit_utf8(root)["scan_id"]
+            target.write_bytes(b"ok\xfe")
+            second = audit_utf8(root)["scan_id"]
+            self.assertNotEqual(first, second)
 
     def test_rejects_non_directory_and_invalid_limit(self):
         with tempfile.TemporaryDirectory() as directory:

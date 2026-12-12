@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -61,14 +62,19 @@ def audit_utf8(root: str | Path, *, max_file_bytes: int = _DEFAULT_MAX_FILE_BYTE
 
         files.append({"path": relative.as_posix(), "size_bytes": size, "sha256": digest})
 
+    read_errors = len([item for item in issues if item["error"].startswith("read_error")])
+    invalid_utf8 = len([item for item in issues if item["error"] == "invalid_utf8"])
     manifest = "\n".join(f"{item['path']}:{item['sha256']}" for item in files)
-    issue_manifest = "\n".join(f"{item['path']}:{item['error']}" for item in issues)
+    # Full issue detail is part of the digest: equal scan_id implies an equal report.
+    issue_manifest = json.dumps(issues, sort_keys=True, ensure_ascii=False)
     scan_digest = hashlib.sha256((manifest + "\n--issues--\n" + issue_manifest).encode("utf-8")).hexdigest()
     return {
         "root": str(base),
-        "files_scanned": len(files) + len([item for item in issues if item["error"] == "invalid_utf8"]),
+        "files_scanned": len(files) + len(issues),  # every file we attempted to read
         "utf8_compliant": len(files),
         "issues_found": len(issues),
+        "read_errors": read_errors,
+        "invalid_utf8_files": invalid_utf8,
         "skipped_files": skipped,
         "files": files,
         "issues": issues,
