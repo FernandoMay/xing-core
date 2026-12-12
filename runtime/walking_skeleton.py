@@ -1,30 +1,22 @@
-"""
-Walking Skeleton -- XING v1.0 Architecture Validation
+"""End-to-end XING demo with a real, read-only repository audit."""
 
-Validates the core RFC contracts end-to-end:
-1. Intent -> Planner -> Task Graph (RFC-0002)
-2. Scheduler -> Agent matching via capability algebra (RFC-0003)
-3. Execution with FSM state transitions (RFC-0002)
-4. Tri-temporal memory persistence (RFC-0004)
-5. Evidence & trust computation (RFC-0003)
-6. Observatory event collection (RFC-0001)
-"""
+import datetime
+import os
+import sys
+from pathlib import Path
 
-import sys, os, datetime, warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from kernel import Intent, Task, TaskState, Planner, Scheduler
 from runtime import ExecutionEngine, ExecutionContext
+from runtime.operations import audit_utf8
 from memory import TriTemporalRecord, Evidence, EpisodicMemory
 from fabric import EventBus, Event
 from observatory import Tracer, AuditLog, TrustComputer
 
 
-def main():
-    print("=" * 60)
-    print("XING v1.0 -- Walking Skeleton Validation")
-    print("=" * 60)
-
+def main() -> int:
+    root = Path(__file__).resolve().parents[1]
     event_bus = EventBus()
     tracer = Tracer()
     audit = AuditLog()
@@ -33,117 +25,108 @@ def main():
     engine = ExecutionEngine()
     episodic = EpisodicMemory()
 
-    scheduler.register_agent("xing://agent/researcher/001", {"Read", "Execute"})
-    print("\n[KERNEL] Agent registered: xing://agent/researcher/001")
+    agent_uri = "xing://agent/repository-auditor/001"
+    scheduler.register_agent(agent_uri, {"Read", "Execute"})
 
     intent = Intent(
-        goal="Audit UTF-8 encoding compliance in repository",
-        constraints=["read-only", "max-execution-time: 30s"],
-        context={"repo": "FernandoMay/xing-core"},
-        resources=["xing://resource/github/FernandoMay/xing-core"],
-        policies=["read-only-github"],
-        priority=0.8
+        goal="Audit repository text files for strict UTF-8 compliance",
+        constraints=["read-only", "max-file-size:1MiB", "exclude-generated-directories"],
+        context={"repo_root": str(root)},
+        resources=[f"xing://resource/local/{root.name}"],
+        policies=["read-only-local-filesystem"],
+        priority=0.8,
     )
-    print(f"[KERNEL] Intent created: {intent.uri}")
     event_bus.publish(Event("IntentCreated", intent.uri, intent.to_dict()))
 
     tasks = planner.plan(intent)
     task = tasks[0]
-    print(f"[PLANNER] Task generated: {task.uri} [state: {task.state.value}]")
     event_bus.publish(Event("TaskPlanned", task.uri, task.to_dict()))
 
     agent = scheduler.schedule(task)
-    assert agent is not None, "Scheduler failed to match agent"
-    print(f"[SCHEDULER] Matched -> {agent} [state: {task.state.value}]")
+    if agent is None:
+        print(f"[SCHEDULER] No capable agent: {task.error}", file=sys.stderr)
+        return 2
     event_bus.publish(Event("TaskScheduled", task.uri, task.to_dict()))
 
-    ctx = ExecutionContext(
+    context = ExecutionContext(
         task_uri=task.uri,
-        memory={"repo_structure": ["README.md", "kernel/", "runtime/"]},
-        resources=["xing://resource/github/FernandoMay/xing-core"],
-        policies=["read-only-github"],
-        env={"XING_MODE": "validation"}
+        memory={"repo_root": str(root)},
+        resources=intent.resources,
+        policies=intent.policies,
+        env={"XING_MODE": "read-only-demo", "REPO_ROOT": str(root)},
     )
 
-    def utf8_audit_handler(t: Task, c: ExecutionContext) -> dict:
-        return {
-            "files_scanned": 12,
-            "utf8_compliant": 12,
-            "issues_found": 0,
-            "scan_id": "audit-20260713-001"
-        }
+    def run_repository_audit(_task: Task, ctx: ExecutionContext) -> dict:
+        return audit_utf8(ctx.env["REPO_ROOT"])
 
-    engine.register_operation("execute_plan", utf8_audit_handler)
+    engine.register_operation("execute_plan", run_repository_audit)
+    span = tracer.start_span(task.uri, None, "repository.utf8_audit")
+    result = engine.execute(task, context)
+    span.tags.update({"agent_uri": agent, "status": result["status"]})
+    span.finish()
 
-    result = engine.execute(task, ctx)
-    print(f"[ENGINE] Execution result: {result['status']} [state: {task.state.value}]")
-    event_bus.publish(Event(
-        "TaskCompleted" if result["status"] == "completed" else "TaskFailed",
-        task.uri, {"result": result}))
+    if result["status"] != "completed":
+        event_bus.publish(Event("TaskFailed", task.uri, {"result": result}))
+        print(f"[ENGINE] Audit failed: {result.get('error')}", file=sys.stderr)
+        return 1
 
-    now = datetime.datetime.now(datetime.UTC).isoformat()
+    report = result["outputs"]
+    event_bus.publish(Event("TaskCompleted", task.uri, {"scan_id": report["scan_id"]}))
+
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     record = TriTemporalRecord(
-        uri="xing://memory/episodic/run-001",
-        data={
-            "intent_uri": intent.uri,
-            "task_uri": task.uri,
-            "agent_uri": agent,
-            "result": result
-        },
-        valid_time=now
+        uri=f"xing://memory/episodic/{report['scan_id'].split(':', 1)[1]}",
+        data={"intent_uri": intent.uri, "task_uri": task.uri, "agent_uri": agent, "result": report},
+        valid_time=now,
     )
     episodic.append(record)
-    print(f"[MEMORY] Tri-temporal record stored:")
-    print(f"   Tv (Valid Time):       {record.valid_time}")
-    print(f"   Tt (Transaction Time): {record.transaction_time}")
-    print(f"   Tr (Reasoning Time):   {record.reasoning_time}")
-
     record.mark_reasoned()
-    print(f"   Tr (Reasoning Time):   {record.reasoning_time} (after agent eval)")
 
+    compliance = (
+        report["utf8_compliant"] / report["files_scanned"]
+        if report["files_scanned"] else 1.0
+    )
     trust = TrustComputer.compute(
-        evidence_quality=0.95,
-        verification_consensus=1.0,
+        evidence_quality=compliance,
+        verification_consensus=1.0 if report["issues_found"] == 0 else 0.0,
         policy_compliance=1.0,
-        memory_consistency=0.92
+        memory_consistency=1.0,
     )
     evidence = Evidence(
-        uri="xing://evidence/audit-proof/utf8-001",
-        source_uri="xing://resource/github/FernandoMay/xing-core",
-        observation_uri="xing://observation/scan-result/audit-20260713-001",
-        verification_method="sha256_checksum",
-        trust_vector=trust
+        uri=f"xing://evidence/utf8/{report['scan_id'].split(':', 1)[1]}",
+        source_uri=f"xing://resource/local/{root.name}",
+        observation_uri=f"xing://observation/{task.uri.rsplit('/', 1)[-1]}",
+        verification_method="sha256_checksum_and_strict_utf8_decode",
+        trust_vector=trust,
     )
-    print(f"[OBSERVATORY] Evidence created: {evidence.uri}")
-    print(f"   Trust vector: {evidence.trust_vector}")
 
     task.transition(TaskState.ARCHIVED)
     audit.record({
         "entity_uri": task.uri,
         "action": "ARCHIVED",
         "final_state": task.state.value,
-        "trust": trust
+        "scan_id": report["scan_id"],
+        "issues_found": report["issues_found"],
+        "evidence_uri": evidence.uri,
+        "trust": trust,
     })
-    print(f"[KERNEL] Task archived: {task.uri} [state: {task.state.value}]")
 
-    print("\n" + "=" * 60)
-    print("VALIDATION RESULTS")
-    print("=" * 60)
-    checks = [
-        "Intent -> Task Graph",
-        "Planner -> DAG",
-        "Scheduler (Capability Matching)",
-        "Execution (FSM)",
-        "Tri-temporal Memory",
-        "Evidence & Trust",
-        "Observatory Events",
-        "Audit Trail"
-    ]
-    for c in checks:
-        print(f"  [PASS] {c}")
-    print("=" * 60)
-    print("XING v1.0 Architecture validated successfully!")
+    print("XING — REAL AGENT EXECUTION")
+    print(f"Repository:       {root}")
+    print(f"Agent:            {agent}")
+    print(f"Task state:       {task.state.value}")
+    print(f"Files scanned:    {report['files_scanned']}")
+    print(f"UTF-8 compliant:  {report['utf8_compliant']}")
+    print(f"Issues found:     {report['issues_found']}")
+    print(f"Skipped files:    {report['skipped_files']}")
+    print(f"Scan ID:          {report['scan_id']}")
+    print(f"Evidence:         {evidence.uri}")
+    print(f"Trust:            {trust['overall']:.3f}")
+    print(f"Trace spans:      {len(tracer.get_trace())}")
+    print(f"Audit entries:    {len(audit.query(task.uri))}")
+    print("Mode:             READ-ONLY")
+    return 0 if report["issues_found"] == 0 else 3
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
