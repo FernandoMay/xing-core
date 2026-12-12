@@ -29,3 +29,6 @@ dependencies = []
 [project.urls]
 "Homepage" = "https://github.com/FernandoMay/xing-core"
 "Bug Tracker" = "https://github.com/FernandoMay/xing-core/issues"
+
+[tool.setuptools]
+packages = ["kernel", "runtime", "memory", "fabric", "observatory", "sdk"]
