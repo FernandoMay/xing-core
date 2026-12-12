@@ -63,6 +63,22 @@ pip install -e .
 python runtime/walking_skeleton.py
 ```
 
+## Status (v0.1.0)
+
+Implemented and tested:
+
+- Kernel: `Intent`, `Task` state machine, `Planner`, `Scheduler` (capability matching)
+- Runtime: `ExecutionEngine` + `ExecutionContext`
+- Memory: tri-temporal records, `Evidence`, episodic memory, knowledge graph
+- Fabric: event bus · Observatory: tracer, audit log, trust computer
+- Walking-skeleton validation (`python runtime/walking_skeleton.py`) and 11 unit tests
+
+Planned (stubs today, not implemented):
+
+- WASM sandbox manager
+- MCP bus and API gateway
+- Dart and Rust SDKs
+
 ## Design Principles
 
 1. **AI-Native** — conceived for agents from the ground up
