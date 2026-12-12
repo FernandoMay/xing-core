@@ -71,7 +71,7 @@ Implemented and tested:
 - Runtime: `ExecutionEngine` + `ExecutionContext`
 - Memory: tri-temporal records, `Evidence`, episodic memory, knowledge graph
 - Fabric: event bus · Observatory: tracer, audit log, trust computer
-- Walking-skeleton validation (`python runtime/walking_skeleton.py`) and 11 unit tests
+- Walking-skeleton validation (`python runtime/walking_skeleton.py`) and 11 core unit tests\n- Real read-only UTF-8 repository audit operation (`runtime.operations.audit_utf8`) with SHA-256 manifest, invalid-encoding detection, binary/generated-file exclusions, and reproducible scan ID\n- End-to-end agent demo: Intent → Planner → Scheduler → ExecutionEngine → filesystem audit → tri-temporal memory → Evidence/Trust → Observatory/AuditLog\n- Five focused tests for the real audit operation (`python -m unittest tests.test_real_agent -v`)
 
 Planned (stubs today, not implemented):
 
@@ -79,7 +79,7 @@ Planned (stubs today, not implemented):
 - MCP bus and API gateway
 - Dart and Rust SDKs
 
-## Design Principles
+## Run the real agent demo\n\n```bash\npython runtime/walking_skeleton.py\n```\n\nThe demo scans the repository containing the script in read-only mode. It skips symlinks, common generated directories, binary files, and files larger than 1 MiB. Text files are decoded with strict UTF-8; each compliant file receives a SHA-256 digest. Invalid UTF-8 is reported with its path and byte offset. The scan manifest produces a deterministic scan ID. The demo exits with code 0 when no encoding issues are found, 3 when issues are found, and 1 or 2 for execution or scheduling failures.\n\nRun the focused operation tests with:\n\n```bash\npython -m unittest tests.test_real_agent -v\n```\n\n## Design Principles
 
 1. **AI-Native** — conceived for agents from the ground up
 2. **Edge-First** — local-first, cloud-optional
