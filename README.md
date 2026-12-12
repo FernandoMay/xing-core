@@ -71,7 +71,7 @@ Implemented and tested:
 - Runtime: `ExecutionEngine` + `ExecutionContext`
 - Memory: tri-temporal records, `Evidence`, episodic memory, knowledge graph
 - Fabric: event bus · Observatory: tracer, audit log, trust computer
-- Walking-skeleton validation (`python runtime/walking_skeleton.py`) and 11 core unit tests\n- Real read-only UTF-8 repository audit operation (`runtime.operations.audit_utf8`) with SHA-256 manifest, invalid-encoding detection, binary/generated-file exclusions, and reproducible scan ID\n- End-to-end agent demo: Intent → Planner → Scheduler → ExecutionEngine → filesystem audit → tri-temporal memory → Evidence/Trust → Observatory/AuditLog\n- Five focused tests for the real audit operation (`python -m unittest tests.test_real_agent -v`)
+- Walking-skeleton validation (`python runtime/walking_skeleton.py`) and 11 core unit tests\n- Real read-only UTF-8 repository audit operation (`runtime.operations.audit_utf8`) with SHA-256 manifest, invalid-encoding detection, binary/generated-file exclusions, and reproducible scan ID\n- End-to-end agent demo: Intent → Planner → Scheduler → ExecutionEngine → filesystem audit → tri-temporal memory → Evidence/Trust → Observatory/AuditLog\n- Five focused tests for the real audit operation (`python -m unittest discover -s tests -p 'test_real_agent.py' -v`)
 
 Planned (stubs today, not implemented):
 
