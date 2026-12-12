@@ -1,6 +1,6 @@
 # XING — Cognitive Infrastructure Architecture
 
-**XING** (eXecutable INtelligent Graph) is an open-source cognitive infrastructure for building, deploying, and auditing multi-agent systems. XING provides a formal specification framework (RFCs), a reference runtime, and SDKs for constructing agentic workflows with deterministic execution semantics, bi-temporal memory, and full provenance tracking.
+**XING** (eXecutable INtelligent Graph) is an open-source cognitive infrastructure for building, deploying, and auditing multi-agent systems. XING provides a formal specification framework (RFCs), a reference runtime, and SDKs for constructing agentic workflows with deterministic execution semantics, tri-temporal memory, and provenance tracking.
 
 ## Architecture Overview
 
@@ -43,14 +43,13 @@ xing-core/
 │   ├── RFC-0003-XCAP-Protocol.md
 │   └── RFC-0004-Memory-Knowledge.md
 ├── docs/           # Architectural documentation
-│   └── XING-Architecture-Specification-v1.0.md
 ├── kernel/         # Core orchestration (Planner, Scheduler)
-├── runtime/        # Execution engine & WASM sandbox
+├── runtime/        # Execution engine and operations
 ├── memory/         # Cognitive storage (working, episodic, semantic)
-├── fabric/         # Communication layer (MCP, events, APIs)
-├── observatory/    # Observability, tracing, provenance
+├── fabric/         # Communication layer
+├── observatory/    # Tracing, audit, trust and provenance
 ├── sdk/            # Client SDKs (Python, Dart, Rust)
-└── tests/          # Conformance tests
+└── tests/          # Conformance and operation tests
 ```
 
 ## Quick Start
@@ -59,19 +58,22 @@ xing-core/
 # Install
 pip install -e .
 
-# Run the walking skeleton validation
+# Run the read-only repository audit
 python runtime/walking_skeleton.py
 ```
 
 ## Status (v0.1.0)
 
-Implemented and tested:
+Implemented:
 
-- Kernel: `Intent`, `Task` state machine, `Planner`, `Scheduler` (capability matching)
-- Runtime: `ExecutionEngine` + `ExecutionContext`
-- Memory: tri-temporal records, `Evidence`, episodic memory, knowledge graph
-- Fabric: event bus · Observatory: tracer, audit log, trust computer
-- Walking-skeleton validation (`python runtime/walking_skeleton.py`) and 11 core unit tests\n- Real read-only UTF-8 repository audit operation (`runtime.operations.audit_utf8`) with SHA-256 manifest, invalid-encoding detection, binary/generated-file exclusions, and reproducible scan ID\n- End-to-end agent demo: Intent → Planner → Scheduler → ExecutionEngine → filesystem audit → tri-temporal memory → Evidence/Trust → Observatory/AuditLog\n- Five focused tests for the real audit operation (`python -m unittest discover -s tests -p 'test_real_agent.py' -v`)
+- Kernel: `Intent`, `Task` state machine, `Planner`, and capability-based `Scheduler`
+- Runtime: `ExecutionEngine` and `ExecutionContext`
+- Memory: tri-temporal records, `Evidence`, episodic memory, and knowledge graph
+- Fabric: event bus
+- Observatory: tracer, audit log, and trust computation
+- Real read-only UTF-8 repository audit in `runtime.operations.audit_utf8`
+- End-to-end flow: Intent → Planner → Scheduler → ExecutionEngine → filesystem audit → episodic memory → Evidence/Trust → Observatory/AuditLog
+- 12 core architecture tests and 5 focused repository-audit tests
 
 Planned (stubs today, not implemented):
 
@@ -79,14 +81,43 @@ Planned (stubs today, not implemented):
 - MCP bus and API gateway
 - Dart and Rust SDKs
 
-## Run the real agent demo\n\n```bash\npython runtime/walking_skeleton.py\n```\n\nThe demo scans the repository containing the script in read-only mode. It skips symlinks, common generated directories, binary files, and files larger than 1 MiB. Text files are decoded with strict UTF-8; each compliant file receives a SHA-256 digest. Invalid UTF-8 is reported with its path and byte offset. The scan manifest produces a deterministic scan ID. The demo exits with code 0 when no encoding issues are found, 3 when issues are found, and 1 or 2 for execution or scheduling failures.\n\nRun the focused operation tests with:\n\n```bash\npython -m unittest tests.test_real_agent -v\n```\n\n## Design Principles
+## Real Repository Audit
+
+Run from the repository root:
+
+```bash
+python runtime/walking_skeleton.py
+```
+
+The demo scans the repository containing the script in read-only mode. It skips symlinks, common generated directories, binary files detected by a NUL byte, and files larger than 1 MiB. Candidate text files are decoded with strict UTF-8; compliant files receive a SHA-256 digest. Invalid UTF-8 is reported with its relative path and byte offset. A deterministic scan ID is derived from the sorted file and issue manifests.
+
+Exit codes:
+
+- `0`: scan completed with no reported issues
+- `1`: execution failed
+- `2`: no capable agent was scheduled
+- `3`: scan completed and reported one or more issues
+
+Run the focused operation tests:
+
+```bash
+python -m unittest discover -s tests -p 'test_real_agent.py' -v
+```
+
+Run the full test suite:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## Design Principles
 
 1. **AI-Native** — conceived for agents from the ground up
 2. **Edge-First** — local-first, cloud-optional
 3. **Language-Agnostic** — any agent, any language, via defined interfaces
-4. **WASM-Native** — portable, sandboxed execution of critical modules
+4. **WASM-Native** — portable, sandboxed execution of critical modules (planned)
 5. **Event-Driven** — loose coupling via events and messages
-6. **Cryptographically Verifiable** — critical operations are signed
+6. **Cryptographically Verifiable** — critical operations are designed to leave verifiable evidence
 7. **Observable by Design** — every decision leaves a trace
 
 ## License
